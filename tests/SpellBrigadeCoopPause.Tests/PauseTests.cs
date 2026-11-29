@@ -224,3 +224,35 @@ public class TimeScaleKeeperTests
         Assert.Equal(1f, k.Update(false, 0f)); // give back 1, not the 0 we started from
     }
 }
+
+public class ModdedRosterTests
+{
+    [Fact]
+    public void ListsPlayersWhoNeverSaidHello()
+    {
+        var r = new ModdedRoster();
+        r.Hello(3, 0f);
+        Assert.Equal(new ulong[] { 5, 7 }, r.Missing(new ulong[] { 7, 0, 3, 5, 5 }, 0, 1f));
+    }
+
+    [Fact]
+    public void ForgetsSilentPlayers()
+    {
+        var r = new ModdedRoster();
+        r.Hello(3, 0f);
+        Assert.True(r.IsModded(3, ModdedRoster.ForgetSeconds));
+        Assert.False(r.IsModded(3, ModdedRoster.ForgetSeconds + 0.1f));
+    }
+
+    [Fact]
+    public void MissingRoundTrips()
+    {
+        Assert.True(ModdedRoster.TryDecodeMissing(ModdedRoster.EncodeMissing(new ulong[] { 2, 9 }), out var back));
+        Assert.Equal(new ulong[] { 2, 9 }, back);
+        Assert.True(ModdedRoster.TryDecodeMissing(ModdedRoster.EncodeMissing(new ulong[0]), out var none));
+        Assert.Empty(none);
+        Assert.False(ModdedRoster.TryDecodeMissing("CP1;M;x", out _));
+        Assert.True(ModdedRoster.IsHello(ModdedRoster.EncodeHello()));
+        Assert.False(PauseState.TryDecode(ModdedRoster.EncodeHello(), out _));
+    }
+}

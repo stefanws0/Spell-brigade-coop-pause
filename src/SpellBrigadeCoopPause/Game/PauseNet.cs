@@ -27,6 +27,12 @@ internal static class PauseNet
     /// <summary>A state arrived from the host.</summary>
     public static Action<PauseState>? StateReceived;
 
+    /// <summary>A modded client said hello (host only).</summary>
+    public static Action<ulong>? HelloReceived;
+
+    /// <summary>The host's list of players without the mod.</summary>
+    public static Action<System.Collections.Generic.List<ulong>>? MissingReceived;
+
     /// <summary>The host refused our pause (cooldown): milliseconds until we may pause again.</summary>
     public static Action<int>? DeniedReceived;
 
@@ -87,6 +93,11 @@ internal static class PauseNet
     public static void SendRequest(NetworkManager nm, PauseRequest request) =>
         Send(nm, PauseRequestCodec.Encode(request), toServer: true);
 
+    public static void SendHello(NetworkManager nm) => Send(nm, ModdedRoster.EncodeHello(), toServer: true);
+
+    public static void BroadcastMissing(NetworkManager nm, System.Collections.Generic.IEnumerable<ulong> missing) =>
+        Send(nm, ModdedRoster.EncodeMissing(missing), toServer: false);
+
     public static void SendDenied(NetworkManager nm, ulong client, int msLeft) =>
         Send(nm, PauseRequestCodec.EncodeDenied(msLeft), toServer: false, to: client);
 
@@ -125,6 +136,7 @@ internal static class PauseNet
             if (IsHost(nm))
             {
                 if (PauseRequestCodec.TryDecode(payload, out var request)) RequestReceived?.Invoke(sender, request);
+                else if (ModdedRoster.IsHello(payload)) HelloReceived?.Invoke(sender);
                 // The host's own state broadcast may come back to it; it already knows its state.
                 return;
             }
@@ -132,6 +144,7 @@ internal static class PauseNet
             if (sender != ServerClientId) return; // only the host decides
             if (PauseState.TryDecode(payload, out var state)) StateReceived?.Invoke(state);
             else if (PauseRequestCodec.TryDecodeDenied(payload, out var msLeft)) DeniedReceived?.Invoke(msLeft);
+            else if (ModdedRoster.TryDecodeMissing(payload, out var missing)) MissingReceived?.Invoke(missing);
             else ModLog.WarnOnce("bad-payload", $"Ignored a co-op pause message this version doesn't understand: '{payload}'.");
         }
         catch (Exception ex)

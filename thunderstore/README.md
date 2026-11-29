@@ -13,6 +13,7 @@ resumes a pause your menu started, so it never cancels a teammate's pause.
   the host doesn't have it, pressing P tells you so and nothing else happens.
 - **Everyone who wants to pause, or see the countdown, needs it too.** A player without the mod sees the enemies stop
   but can still walk around, and gets no warning before the game goes on.
+  The pause screen names anyone in the run who doesn't have the mod.
 
 It also works on your own, as a pause with a countdown.
 

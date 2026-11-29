@@ -22,6 +22,19 @@ internal static class PlayerNames
     private static readonly Dictionary<ulong, string> Names = new();
     private static float _nextLook = -1f;
 
+    /// <summary>The client ids of every wizard in the run (from the same lookup as the names).</summary>
+    public static IEnumerable<ulong> PlayerIds
+    {
+        get
+        {
+            float now = Time.unscaledTime;
+            if (now >= _nextLook) Refresh(now);
+            return Ids;
+        }
+    }
+
+    private static readonly HashSet<ulong> Ids = new();
+
     public static string Of(ulong clientId)
     {
         float now = Time.unscaledTime;
@@ -37,10 +50,12 @@ internal static class PlayerNames
         {
             ModLog.StepOnce("names", "first GameplayPlayerIdentity name lookup");
             Names.Clear();
+            Ids.Clear();
             foreach (var obj in UObject.FindObjectsOfType(Il2CppType.Of<GameplayPlayerIdentity>()))
             {
                 var identity = obj?.TryCast<GameplayPlayerIdentity>();
                 if (identity == null) continue;
+                Ids.Add(identity.OwnerClientId);
                 string? name = identity.GetDisplayName();
                 if (string.IsNullOrWhiteSpace(name)) continue;
                 name = name.Trim();
@@ -55,6 +70,15 @@ internal static class PlayerNames
             _nextLook = now + 30f;
             ModLog.ErrorThrottled("player-name", ex, now, 60f);
         }
+    }
+
+    /// <summary>"Bob", "Bob and Ann", "Bob, Ann and Cy".</summary>
+    public static string List(IReadOnlyList<ulong> clients)
+    {
+        var names = new List<string>();
+        foreach (var c in clients) names.Add(Names.TryGetValue(c, out var n) ? n : (c == PauseNet.ServerClientId ? "The host" : "A teammate"));
+        if (names.Count <= 1) return names.Count == 1 ? names[0] : "";
+        return string.Join(", ", names.GetRange(0, names.Count - 1)) + " and " + names[^1];
     }
 
     public static Color? ColorOf(ulong clientId)

@@ -1,6 +1,7 @@
 namespace SpellBrigadeCoopPause.Game;
 
 using System;
+using System.Collections.Generic;
 using SpellBrigadeCoopPause.Core;
 using Unity.Netcode;
 using UnityEngine;
@@ -21,6 +22,10 @@ public class PauseRunner : MonoBehaviour
     private static readonly PauseSession Session = new();
     private static readonly PauseView View = new();
     private static readonly TimeScaleKeeper Keeper = new();
+    private static readonly ModdedRoster Roster = new();
+    private static List<ulong> _missing = new();
+    private static string _missingKey = "";
+    private static float _nextHello;
 
     private static bool _wasConnected;
     private static bool _wasInRun;
@@ -42,6 +47,8 @@ public class PauseRunner : MonoBehaviour
     {
         PauseNet.RequestReceived = OnRequest;
         PauseNet.StateReceived = state => View.Apply(state, Time.unscaledTime);
+        PauseNet.HelloReceived = client => Roster.Hello(client, Time.unscaledTime);
+        PauseNet.MissingReceived = missing => _missing = missing;
         PauseNet.DeniedReceived = ms => ShowDenied(ms / 1000f, Time.unscaledTime);
     }
 
@@ -68,6 +75,12 @@ public class PauseRunner : MonoBehaviour
             int menu = PauseMenuWatch.Update(now);
             if (inRun && ModConfig.Enabled.Value) HandleInput(nm, host, menu, now);
             else _menuPaused = false;
+
+            if (connected && !host && now >= _nextHello)
+            {
+                _nextHello = now + ModdedRoster.HelloSeconds;
+                PauseNet.SendHello(nm!);
+            }
 
             if (host)
             {
@@ -205,6 +218,13 @@ public class PauseRunner : MonoBehaviour
         if (changed) Publish(nm, PauseNet.Connected(nm), now);
     }
 
+    private static string MissingLine()
+    {
+        if (_missing.Count == 0) return "";
+        string verb = _missing.Count == 1 ? "doesn't" : "don't";
+        return $"\n{PlayerNames.List(_missing)} {verb} have Co-op Pause: they can still move";
+    }
+
     private static void ShowDenied(float secondsLeft, float now)
     {
         int s = (int)System.Math.Ceiling(secondsLeft);
@@ -241,6 +261,21 @@ public class PauseRunner : MonoBehaviour
         if (!changed && !heartbeat) return;
         _nextHeartbeat = now + HeartbeatSeconds;
         PauseNet.Broadcast(nm!, state);
+        if (Session.Phase != PausePhase.Running) PublishMissing(nm!, now);
+    }
+
+    /// <summary>Host: who in the run has no mod, sent with every pause message so it stays current.</summary>
+    private static void PublishMissing(NetworkManager nm, float now)
+    {
+        _missing = Roster.Missing(PlayerNames.PlayerIds, PauseNet.ServerClientId, now);
+        var key = string.Join(",", _missing);
+        if (key != _missingKey)
+        {
+            _missingKey = key;
+            ModLog.Info(_missing.Count == 0 ? "Everyone in the run has Co-op Pause." : $"Players without Co-op Pause: {key}.");
+        }
+
+        PauseNet.BroadcastMissing(nm, _missing);
     }
 
     private static void EndRun(NetworkManager? nm, bool host, float now)
@@ -259,6 +294,10 @@ public class PauseRunner : MonoBehaviour
     {
         Session.ForceRun();
         Session.ClearCooldowns();
+        Roster.Clear();
+        _missing = new List<ulong>();
+        _missingKey = "";
+        _nextHello = 0f;
         _broadcastEpoch = -1;
         _askedAt = -1f;
         if (View.Reset()) ModLog.Info($"Unfrozen: {why}.");
@@ -302,12 +341,12 @@ public class PauseRunner : MonoBehaviour
                 bool mine = View.PausedBy == PauseNet.LocalClientId(nm);
                 bool mayResume = !ModConfig.OnlyPauserResumes.Value || mine || PauseNet.IsHost(nm);
                 string who = mine ? "You paused" : $"{PlayerNames.Of(View.PausedBy)} paused";
-                string hint = mayResume ? $"{who}  ·  press {key} to resume" : who;
+                string hint = (mayResume ? $"{who}  ·  press {key} to resume" : who) + MissingLine();
                 PauseOverlay.Show("PAUSED", hint, true, PlayerNames.ColorOf(View.PausedBy), now);
                 return;
             }
             case PausePhase.Countdown:
-                PauseOverlay.Show(View.CountdownNumber(now).ToString(), $"press {key} to pause again", true, null, now);
+                PauseOverlay.Show(View.CountdownNumber(now).ToString(), $"press {key} to pause again" + MissingLine(), true, null, now);
                 return;
             default:
                 if (View.ShowGo(now)) PauseOverlay.Show("GO!", "", false, null, now);

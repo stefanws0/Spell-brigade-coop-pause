@@ -7,6 +7,7 @@ internal static class ModConfig
 {
     public static ConfigEntry<bool> Enabled = null!;
     public static ConfigEntry<string> PauseKey = null!;
+    public static ConfigEntry<bool> PauseWithMenu = null!;
     public static ConfigEntry<float> CountdownSeconds = null!;
     public static ConfigEntry<bool> OnlyPauserResumes = null!;
 
@@ -17,6 +18,9 @@ internal static class ModConfig
         PauseKey = cfg.Bind("General", "PauseKey", "P",
             "Key that pauses everyone, and when paused starts the countdown to resume. A Unity Input System key name " +
             "(P, F9, Backquote, ...).");
+        PauseWithMenu = cfg.Bind("General", "PauseWithMenu", true,
+            "Opening the game's Escape menu also pauses everyone, and closing it starts the countdown (only if your " +
+            "menu started the pause).");
         CountdownSeconds = cfg.Bind("General", "CountdownSeconds", 3f, new ConfigDescription(
             "Countdown before the game goes on after someone resumes. The host's setting is the one everyone gets. 0 resumes at once.",
             new AcceptableValueRange<float>(0f, 10f)));

@@ -28,6 +28,8 @@ public class PauseRunner : MonoBehaviour
     private static float _nextHeartbeat;
     private static float _askedAt = -1f;
     private static float _noHostModUntil = -1f;
+    private static bool _menuPaused;
+    private static bool _menuSawPause;
     private const float NoAnswerSeconds = 2f;
 
     public PauseRunner(IntPtr ptr) : base(ptr)
@@ -60,7 +62,9 @@ public class PauseRunner : MonoBehaviour
             if (_wasInRun && !inRun) EndRun(nm, host, now);
             _wasInRun = inRun;
 
-            if (inRun && ModConfig.Enabled.Value && PausePressed()) OnLocalPress(nm, host, now);
+            int menu = PauseMenuWatch.Update(now);
+            if (inRun && ModConfig.Enabled.Value) HandleInput(nm, host, menu, now);
+            else _menuPaused = false;
 
             if (host)
             {
@@ -114,9 +118,44 @@ public class PauseRunner : MonoBehaviour
 
     // ---------------------------------------------------------------- input and requests
 
-    private static void OnLocalPress(NetworkManager? nm, bool host, float now)
+    /// <summary>
+    /// The pause key toggles. With <c>PauseWithMenu</c>, opening the Escape menu pauses everyone and closing it
+    /// resumes, but only a pause that this menu started: closing it doesn't undo a teammate's pause, and if someone
+    /// already resumed while the menu was open, closing it does nothing.
+    /// </summary>
+    private static void HandleInput(NetworkManager? nm, bool host, int menu, float now)
     {
-        var request = View.Phase == PausePhase.Paused ? PauseRequest.Resume : PauseRequest.Pause;
+        if (PausePressed())
+        {
+            _menuPaused = false;
+            Ask(nm, host, now, View.Phase == PausePhase.Paused ? PauseRequest.Resume : PauseRequest.Pause);
+            return;
+        }
+
+        if (_menuPaused)
+        {
+            if (View.Phase == PausePhase.Paused) _menuSawPause = true;
+            else if (_menuSawPause) _menuPaused = false; // someone else resumed already
+        }
+
+        if (!ModConfig.PauseWithMenu.Value) return;
+        if (menu > 0 && View.Phase != PausePhase.Paused)
+        {
+            _menuPaused = true;
+            _menuSawPause = false;
+            ModLog.Info("Escape menu opened: pausing everyone.");
+            Ask(nm, host, now, PauseRequest.Pause);
+        }
+        else if (menu < 0 && _menuPaused)
+        {
+            _menuPaused = false;
+            ModLog.Info("Escape menu closed: resuming.");
+            Ask(nm, host, now, PauseRequest.Resume);
+        }
+    }
+
+    private static void Ask(NetworkManager? nm, bool host, float now, PauseRequest request)
+    {
         if (host)
         {
             OnRequest(PauseNet.LocalClientId(nm), request);
@@ -224,6 +263,12 @@ public class PauseRunner : MonoBehaviour
         }
 
         var nm = PauseNet.Manager;
+        if (PauseMenuWatch.IsOpen)
+        {
+            PauseOverlay.Hide(); // the player is looking at the game's own menu
+            return;
+        }
+
         string key = ModConfig.PauseKey.Value.ToUpperInvariant();
         switch (View.Phase)
         {

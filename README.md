@@ -8,7 +8,7 @@ play goes on. What players see and the settings are in [thunderstore/README.md](
 The game uses Unity Netcode for GameObjects, with one player hosting. The mod adds its own named message
 (`SpellBrigadeCoopPause.State`), the same way the Minimap mod shares found objectives:
 
-1. A player presses P. A client sends a pause request to the host; the host handles its own press directly.
+1. A player presses P, or opens the Escape menu (`Game/PauseMenuWatch`, reads `PauseMenuManager.IsOpen`). A client sends a pause request to the host; the host handles its own press directly.
 2. The host decides (`Core/PauseSession`): pause, start the countdown, or ignore. Every change gets a higher epoch
    number, and the host sends the new state to everyone. While paused it repeats the state every second, so late
    joiners catch up and a lost message can't leave anyone frozen.

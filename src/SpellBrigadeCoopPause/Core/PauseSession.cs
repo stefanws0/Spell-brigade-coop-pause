@@ -1,5 +1,7 @@
 namespace SpellBrigadeCoopPause.Core;
 
+using System.Collections.Generic;
+
 /// <summary>
 /// The host's copy of the pause: the only one that decides. Players' requests come in here, and every change bumps
 /// <see cref="PauseState.Epoch"/> so the runner knows to broadcast. Times are the host's unscaled seconds.
@@ -10,6 +12,7 @@ public sealed class PauseSession
     private ulong _pausedBy;
     private float _countdownEndsAt;
     private int _epoch;
+    private readonly Dictionary<ulong, float> _resumedAt = new();
 
     public PausePhase Phase => _phase;
 
@@ -39,6 +42,7 @@ public sealed class PauseSession
         if (_phase != PausePhase.Paused) return false;
         if (onlyPauser && client != _pausedBy && client != hostClient) return false;
         _epoch++;
+        _resumedAt[_pausedBy] = now; // the pauser's cooldown starts now
         if (countdownSeconds <= 0f)
         {
             _phase = PausePhase.Running;
@@ -49,6 +53,20 @@ public sealed class PauseSession
         _countdownEndsAt = now + countdownSeconds;
         return true;
     }
+
+    /// <summary>
+    /// Seconds before this player may pause again: <paramref name="cooldown"/> after the last pause they started was
+    /// resumed. The host is never limited. 0 means they may pause now.
+    /// </summary>
+    public float CooldownLeft(ulong client, float now, float cooldown, ulong hostClient)
+    {
+        if (client == hostClient || cooldown <= 0f || !_resumedAt.TryGetValue(client, out var at)) return 0f;
+        float left = at + cooldown - now;
+        return left > 0f ? left : 0f;
+    }
+
+    /// <summary>Forget all cooldowns (new run, new session).</summary>
+    public void ClearCooldowns() => _resumedAt.Clear();
 
     /// <summary>Ends the countdown once its time is up. Returns true if the state changed.</summary>
     public bool Tick(float now)

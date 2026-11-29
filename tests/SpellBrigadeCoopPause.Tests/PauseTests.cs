@@ -29,6 +29,15 @@ public class PauseStateTests
         Assert.Equal(PauseRequest.Resume, r);
         Assert.False(PauseRequestCodec.TryDecode("CP1;R;7", out _));
     }
+
+    [Fact]
+    public void DeniedRoundTrips()
+    {
+        Assert.True(PauseRequestCodec.TryDecodeDenied(PauseRequestCodec.EncodeDenied(4200), out var ms));
+        Assert.Equal(4200, ms);
+        Assert.False(PauseRequestCodec.TryDecodeDenied(new PauseState(PausePhase.Paused, 1, 0, 1).Encode(), out _));
+        Assert.False(PauseState.TryDecode(PauseRequestCodec.EncodeDenied(1), out _));
+    }
 }
 
 public class PauseSessionTests
@@ -71,6 +80,31 @@ public class PauseSessionTests
         s.RequestPause(3);
         Assert.False(s.RequestResume(4, 0f, 3f, onlyPauser: true, hostClient: 0));
         Assert.True(s.RequestResume(0, 0f, 3f, onlyPauser: true, hostClient: 0));
+    }
+
+    [Fact]
+    public void PauserWaitsAfterTheirPauseEnds()
+    {
+        var s = new PauseSession();
+        Assert.Equal(0f, s.CooldownLeft(2, 0f, 10f, 0));
+        s.RequestPause(2);
+        s.RequestResume(5, 100f, 3f, false, 0); // someone else resumes: still 2's cooldown
+        Assert.Equal(10f, s.CooldownLeft(2, 100f, 10f, 0), 3);
+        Assert.Equal(4f, s.CooldownLeft(2, 106f, 10f, 0), 3);
+        Assert.Equal(0f, s.CooldownLeft(2, 110f, 10f, 0));
+        Assert.Equal(0f, s.CooldownLeft(5, 100f, 10f, 0)); // only the pauser waits
+        Assert.Equal(0f, s.CooldownLeft(2, 101f, 0f, 0)); // 0 turns it off
+        s.ClearCooldowns();
+        Assert.Equal(0f, s.CooldownLeft(2, 101f, 10f, 0));
+    }
+
+    [Fact]
+    public void HostNeverWaits()
+    {
+        var s = new PauseSession();
+        s.RequestPause(0);
+        s.RequestResume(0, 0f, 3f, false, 0);
+        Assert.Equal(0f, s.CooldownLeft(0, 1f, 10f, 0));
     }
 
     [Fact]

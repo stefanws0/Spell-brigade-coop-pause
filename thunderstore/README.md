@@ -24,6 +24,8 @@ In `BepInEx/config/com.stefanws0.spellbrigadecooppause.cfg`, created on first la
 - `PauseKey`: the key (default `P`)
 - `PauseWithMenu`: the Escape menu pauses everyone too (default on)
 - `CountdownSeconds`: countdown length, 0 to 10 (default 3). The host's setting is used.
+- `PauseCooldownSeconds`: after their pause ends, a player waits this long before pausing again (default 10, 0 is
+  off). The host never waits. The host's setting is used.
 - `OnlyPauserResumes`: only the player who paused, or the host, can resume (default off). The host's setting is used.
 
 Source and bug reports: https://github.com/stefanws0/Spell-brigade-coop-pause

@@ -27,6 +27,9 @@ internal static class PauseNet
     /// <summary>A state arrived from the host.</summary>
     public static Action<PauseState>? StateReceived;
 
+    /// <summary>The host refused our pause (cooldown): milliseconds until we may pause again.</summary>
+    public static Action<int>? DeniedReceived;
+
     public static NetworkManager? Manager
     {
         get
@@ -84,9 +87,12 @@ internal static class PauseNet
     public static void SendRequest(NetworkManager nm, PauseRequest request) =>
         Send(nm, PauseRequestCodec.Encode(request), toServer: true);
 
+    public static void SendDenied(NetworkManager nm, ulong client, int msLeft) =>
+        Send(nm, PauseRequestCodec.EncodeDenied(msLeft), toServer: false, to: client);
+
     public static void Broadcast(NetworkManager nm, PauseState state) => Send(nm, state.Encode(), toServer: false);
 
-    private static void Send(NetworkManager nm, string payload, bool toServer)
+    private static void Send(NetworkManager nm, string payload, bool toServer, ulong? to = null)
     {
         try
         {
@@ -96,6 +102,7 @@ internal static class PauseNet
                 writer.WriteValueSafe(payload, false);
                 var cmm = nm.CustomMessagingManager;
                 if (toServer) cmm.SendNamedMessage(MessageName, ServerClientId, writer, NetworkDelivery.ReliableSequenced);
+                else if (to != null) cmm.SendNamedMessage(MessageName, to.Value, writer, NetworkDelivery.ReliableSequenced);
                 else cmm.SendNamedMessageToAll(MessageName, writer, NetworkDelivery.ReliableSequenced);
             }
             finally
@@ -124,6 +131,7 @@ internal static class PauseNet
 
             if (sender != ServerClientId) return; // only the host decides
             if (PauseState.TryDecode(payload, out var state)) StateReceived?.Invoke(state);
+            else if (PauseRequestCodec.TryDecodeDenied(payload, out var msLeft)) DeniedReceived?.Invoke(msLeft);
             else ModLog.WarnOnce("bad-payload", $"Ignored a co-op pause message this version doesn't understand: '{payload}'.");
         }
         catch (Exception ex)

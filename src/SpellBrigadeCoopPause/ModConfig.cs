@@ -10,6 +10,7 @@ internal static class ModConfig
     public static ConfigEntry<bool> PauseWithMenu = null!;
     public static ConfigEntry<float> CountdownSeconds = null!;
     public static ConfigEntry<bool> OnlyPauserResumes = null!;
+    public static ConfigEntry<float> PauseCooldownSeconds = null!;
 
     public static void Init(ConfigFile cfg)
     {
@@ -27,5 +28,9 @@ internal static class ModConfig
         OnlyPauserResumes = cfg.Bind("General", "OnlyPauserResumes", false,
             "Only the player who paused (or the host) can resume. The host's setting is the one that counts. If that " +
             "player leaves, anyone can resume.");
+        PauseCooldownSeconds = cfg.Bind("General", "PauseCooldownSeconds", 10f, new ConfigDescription(
+            "After a pause ends, the player who paused must wait this long before pausing again (the host never waits). " +
+            "The host's setting is the one that counts. 0 turns it off.",
+            new AcceptableValueRange<float>(0f, 120f)));
     }
 }

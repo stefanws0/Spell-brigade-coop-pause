@@ -78,6 +78,19 @@ public enum PauseRequest : byte
 
 public static class PauseRequestCodec
 {
+    /// <summary>"CP1;D;msLeft": the host's answer to a pause request refused by the cooldown.</summary>
+    public static string EncodeDenied(int msLeft) =>
+        string.Join(";", PauseState.Prefix, "D", (msLeft < 0 ? 0 : msLeft).ToString(CultureInfo.InvariantCulture));
+
+    public static bool TryDecodeDenied(string? payload, out int msLeft)
+    {
+        msLeft = 0;
+        if (payload == null) return false;
+        var parts = payload.Split(';');
+        return parts.Length == 3 && parts[0] == PauseState.Prefix && parts[1] == "D" &&
+               int.TryParse(parts[2], NumberStyles.None, CultureInfo.InvariantCulture, out msLeft);
+    }
+
     /// <summary>"CP1;R;request"</summary>
     public static string Encode(PauseRequest request) =>
         string.Join(";", PauseState.Prefix, "R", ((byte)request).ToString(CultureInfo.InvariantCulture));

@@ -28,6 +28,8 @@ public class PauseRunner : MonoBehaviour
     private static float _nextHeartbeat;
     private static float _askedAt = -1f;
     private static float _noHostModUntil = -1f;
+    private static float _deniedUntil = -1f;
+    private static string _deniedText = "";
     private static bool _menuPaused;
     private static bool _menuSawPause;
     private const float NoAnswerSeconds = 2f;
@@ -40,6 +42,7 @@ public class PauseRunner : MonoBehaviour
     {
         PauseNet.RequestReceived = OnRequest;
         PauseNet.StateReceived = state => View.Apply(state, Time.unscaledTime);
+        PauseNet.DeniedReceived = ms => ShowDenied(ms / 1000f, Time.unscaledTime);
     }
 
     public void Update()
@@ -176,6 +179,17 @@ public class PauseRunner : MonoBehaviour
         bool changed;
         if (request == PauseRequest.Pause)
         {
+            float wait = Session.Phase == PausePhase.Paused
+                ? 0f
+                : Session.CooldownLeft(client, now, ModConfig.PauseCooldownSeconds.Value, PauseNet.ServerClientId);
+            if (wait > 0f)
+            {
+                ModLog.Info($"Player {client} may not pause for another {wait:0.0} s (cooldown).");
+                if (client == PauseNet.LocalClientId(nm)) ShowDenied(wait, now);
+                else if (PauseNet.Connected(nm)) PauseNet.SendDenied(nm!, client, (int)(wait * 1000f));
+                return;
+            }
+
             changed = Session.RequestPause(client);
             if (changed) ModLog.Info($"Paused by player {client}.");
         }
@@ -189,6 +203,15 @@ public class PauseRunner : MonoBehaviour
         }
 
         if (changed) Publish(nm, PauseNet.Connected(nm), now);
+    }
+
+    private static void ShowDenied(float secondsLeft, float now)
+    {
+        int s = (int)System.Math.Ceiling(secondsLeft);
+        _deniedText = $"You can pause again in {s} s";
+        _deniedUntil = now + 2f;
+        _askedAt = -1f; // the host answered
+        _menuPaused = false; // a refused menu pause must not resume someone else's pause when the menu closes
     }
 
     private static bool PausePressed()
@@ -228,12 +251,14 @@ public class PauseRunner : MonoBehaviour
             Publish(nm, PauseNet.Connected(nm), now);
         }
 
+        Session.ClearCooldowns();
         if (View.Reset()) ModLog.Info("Run over: unfrozen.");
     }
 
     private static void LeaveSession(string why)
     {
         Session.ForceRun();
+        Session.ClearCooldowns();
         _broadcastEpoch = -1;
         _askedAt = -1f;
         if (View.Reset()) ModLog.Info($"Unfrozen: {why}.");
@@ -286,6 +311,7 @@ public class PauseRunner : MonoBehaviour
                 return;
             default:
                 if (View.ShowGo(now)) PauseOverlay.Show("GO!", "", false, null, now);
+                else if (now < _deniedUntil) PauseOverlay.Show("", _deniedText, false, null, now);
                 else if (now < _noHostModUntil) PauseOverlay.Show("", "Can't pause: the host needs Co-op Pause installed", false, null, now);
                 else PauseOverlay.Hide();
                 return;

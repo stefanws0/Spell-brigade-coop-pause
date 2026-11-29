@@ -1,7 +1,9 @@
 namespace SpellBrigadeCoopPause.Core;
 
 using System;
+using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 
 public enum PausePhase : byte
 {
@@ -19,12 +21,17 @@ public readonly struct PauseState : IEquatable<PauseState>
 {
     public const string Prefix = "CP1";
 
-    public PauseState(PausePhase phase, ulong pausedBy, int countdownMs, int epoch)
+    private static readonly ulong[] NoVotes = new ulong[0];
+
+    public PauseState(PausePhase phase, ulong pausedBy, int countdownMs, int epoch,
+        IReadOnlyList<ulong>? voted = null, int needed = 0)
     {
         Phase = phase;
         PausedBy = pausedBy;
         CountdownMs = countdownMs < 0 ? 0 : countdownMs;
         Epoch = epoch;
+        _voted = voted;
+        Needed = needed < 0 ? 0 : needed;
     }
 
     public PausePhase Phase { get; }
@@ -37,30 +44,51 @@ public readonly struct PauseState : IEquatable<PauseState>
 
     public int Epoch { get; }
 
+    /// <summary>While paused: the players who voted to go on.</summary>
+    public IReadOnlyList<ulong> Voted => _voted ?? NoVotes;
+
+    private readonly IReadOnlyList<ulong>? _voted;
+
+    /// <summary>While paused: how many votes start the countdown.</summary>
+    public int Needed { get; }
+
     public static PauseState Running(int epoch) => new(PausePhase.Running, 0, 0, epoch);
 
-    /// <summary>"CP1;S;phase;pausedBy;countdownMs;epoch"</summary>
+    /// <summary>"CP1;S;phase;pausedBy;countdownMs;epoch;needed;voted,voted"</summary>
     public string Encode() =>
         string.Join(";", Prefix, "S", ((byte)Phase).ToString(CultureInfo.InvariantCulture),
             PausedBy.ToString(CultureInfo.InvariantCulture), CountdownMs.ToString(CultureInfo.InvariantCulture),
-            Epoch.ToString(CultureInfo.InvariantCulture));
+            Epoch.ToString(CultureInfo.InvariantCulture), Needed.ToString(CultureInfo.InvariantCulture),
+            string.Join(",", Voted.Select(v => v.ToString(CultureInfo.InvariantCulture))));
 
     public static bool TryDecode(string? payload, out PauseState state)
     {
         state = default;
         if (payload == null) return false;
         var parts = payload.Split(';');
-        if (parts.Length != 6 || parts[0] != Prefix || parts[1] != "S") return false;
+        if (parts.Length != 8 || parts[0] != Prefix || parts[1] != "S") return false;
         if (!byte.TryParse(parts[2], NumberStyles.None, CultureInfo.InvariantCulture, out var phase) || phase > 2) return false;
         if (!ulong.TryParse(parts[3], NumberStyles.None, CultureInfo.InvariantCulture, out var by)) return false;
         if (!int.TryParse(parts[4], NumberStyles.None, CultureInfo.InvariantCulture, out var ms)) return false;
         if (!int.TryParse(parts[5], NumberStyles.None, CultureInfo.InvariantCulture, out var epoch)) return false;
-        state = new PauseState((PausePhase)phase, by, ms, epoch);
+        if (!int.TryParse(parts[6], NumberStyles.None, CultureInfo.InvariantCulture, out var needed)) return false;
+        var voted = new List<ulong>();
+        if (parts[7].Length > 0)
+        {
+            foreach (var v in parts[7].Split(','))
+            {
+                if (!ulong.TryParse(v, NumberStyles.None, CultureInfo.InvariantCulture, out var id)) return false;
+                voted.Add(id);
+            }
+        }
+
+        state = new PauseState((PausePhase)phase, by, ms, epoch, voted, needed);
         return true;
     }
 
     public bool Equals(PauseState other) =>
-        Phase == other.Phase && PausedBy == other.PausedBy && CountdownMs == other.CountdownMs && Epoch == other.Epoch;
+        Phase == other.Phase && PausedBy == other.PausedBy && CountdownMs == other.CountdownMs && Epoch == other.Epoch &&
+        Needed == other.Needed && Voted.SequenceEqual(other.Voted);
 
     public override bool Equals(object? obj) => obj is PauseState other && Equals(other);
 
@@ -73,7 +101,14 @@ public readonly struct PauseState : IEquatable<PauseState>
 public enum PauseRequest : byte
 {
     Pause = 1,
+    /// <summary>A vote to go on (while paused).</summary>
     Resume = 2,
+
+    /// <summary>Take my vote back.</summary>
+    Unvote = 3,
+
+    /// <summary>Start the countdown without waiting for votes. Only honoured from the host itself.</summary>
+    Force = 4,
 }
 
 public static class PauseRequestCodec
@@ -102,7 +137,7 @@ public static class PauseRequestCodec
         var parts = payload.Split(';');
         if (parts.Length != 3 || parts[0] != PauseState.Prefix || parts[1] != "R") return false;
         if (!byte.TryParse(parts[2], NumberStyles.None, CultureInfo.InvariantCulture, out var r)) return false;
-        if (r != (byte)PauseRequest.Pause && r != (byte)PauseRequest.Resume) return false;
+        if (r < (byte)PauseRequest.Pause || r > (byte)PauseRequest.Force) return false;
         request = (PauseRequest)r;
         return true;
     }

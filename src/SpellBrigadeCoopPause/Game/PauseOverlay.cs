@@ -87,7 +87,7 @@ internal static class PauseOverlay
             Stretch(_veil.rectTransform, Vector2.zero, Vector2.one);
 
             _big = NewText("Big", 160f, new Vector2(0f, 0.45f), new Vector2(1f, 0.75f));
-            _small = NewText("Small", 40f, new Vector2(0f, 0.32f), new Vector2(1f, 0.45f));
+            _small = NewText("Small", 40f, new Vector2(0f, 0.2f), new Vector2(1f, 0.45f));
             TryGameFont(now);
             _root.SetActive(false);
             ModLog.Step("PauseOverlay: canvas created");

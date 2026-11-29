@@ -57,6 +57,27 @@ internal static class PauseNet
 
     public static ulong LocalClientId(NetworkManager? nm) => Connected(nm) ? nm!.LocalClientId : ServerClientId;
 
+    /// <summary>
+    /// True in a co-op session: we joined someone (a client), or we host and another player's wizard is in the run. Single player
+    /// (not networked, or hosting alone) is false: there the mod stays out of the way and the game's own pause works.
+    /// </summary>
+    public static bool InCoop(NetworkManager? nm)
+    {
+        try
+        {
+            if (!Connected(nm)) return false;
+            if (!nm!.IsServer) return true;
+            // Hosting: co-op once there's a second wizard in the run.
+            foreach (var id in PlayerNames.PlayerIds)
+                if (id != ServerClientId) return true;
+            return false;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
     /// <summary>True if this client id is still in the session (host only; true when it can't tell).</summary>
     public static bool IsConnected(NetworkManager? nm, ulong client)
     {

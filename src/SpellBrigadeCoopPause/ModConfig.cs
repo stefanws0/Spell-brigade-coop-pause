@@ -1,6 +1,7 @@
 namespace SpellBrigadeCoopPause;
 
 using BepInEx.Configuration;
+using SpellBrigadeCoopPause.Core;
 
 /// <summary>BepInEx/config/com.stefanws0.spellbrigadecooppause.cfg</summary>
 internal static class ModConfig
@@ -9,7 +10,8 @@ internal static class ModConfig
     public static ConfigEntry<string> PauseKey = null!;
     public static ConfigEntry<bool> PauseWithMenu = null!;
     public static ConfigEntry<float> CountdownSeconds = null!;
-    public static ConfigEntry<bool> OnlyPauserResumes = null!;
+    public static ConfigEntry<VoteRule> ResumeVote = null!;
+    public static ConfigEntry<bool> HostCanForce = null!;
     public static ConfigEntry<float> PauseCooldownSeconds = null!;
 
     public static void Init(ConfigFile cfg)
@@ -25,9 +27,12 @@ internal static class ModConfig
         CountdownSeconds = cfg.Bind("General", "CountdownSeconds", 3f, new ConfigDescription(
             "Countdown before the game goes on after someone resumes. The host's setting is the one everyone gets. 0 resumes at once.",
             new AcceptableValueRange<float>(0f, 10f)));
-        OnlyPauserResumes = cfg.Bind("General", "OnlyPauserResumes", false,
-            "Only the player who paused (or the host) can resume. The host's setting is the one that counts. If that " +
-            "player leaves, anyone can resume.");
+        ResumeVote = cfg.Bind("General", "ResumeVote", VoteRule.Majority,
+            "How many players with the mod must press the pause key (vote) before the countdown starts. Majority: more " +
+            "than half (2 of 2, 2 of 3, 3 of 4). Half: at least half (1 of 2, 2 of 3, 2 of 4). All: everyone. " +
+            "The host's setting is the one that counts.");
+        HostCanForce = cfg.Bind("General", "HostCanForce", true,
+            "The host can start the countdown without enough votes by pressing the pause key again after voting.");
         PauseCooldownSeconds = cfg.Bind("General", "PauseCooldownSeconds", 10f, new ConfigDescription(
             "After a pause ends, the player who paused must wait this long before pausing again (the host never waits). " +
             "The host's setting is the one that counts. 0 turns it off.",

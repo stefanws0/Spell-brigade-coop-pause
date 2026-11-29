@@ -1,5 +1,7 @@
 namespace SpellBrigadeCoopPause.Core;
 
+using System.Collections.Generic;
+
 /// <summary>
 /// Each player's own view of the pause, fed by the host's <see cref="PauseState"/> messages (the host feeds its
 /// own). It runs the countdown on the local clock, so it ends on time even if the host's "running" message is a
@@ -27,6 +29,18 @@ public sealed class PauseView
 
     public ulong PausedBy => _pausedBy;
 
+    /// <summary>While paused: who voted to go on, and how many votes are needed.</summary>
+    public IReadOnlyList<ulong> Voted { get; private set; } = new ulong[0];
+
+    public int Needed { get; private set; }
+
+    public bool HasVoted(ulong client)
+    {
+        foreach (var v in Voted)
+            if (v == client) return true;
+        return false;
+    }
+
     /// <summary>True while the game should stand still: paused, or counting down.</summary>
     public bool Frozen => _phase != PausePhase.Running;
 
@@ -38,6 +52,9 @@ public sealed class PauseView
     {
         if (state.Epoch < _epoch) return false;
         _lastHeard = now;
+        // Votes can change without a new epoch (a voter left), so always take the latest count.
+        Voted = state.Voted;
+        Needed = state.Needed;
         if (state.Epoch == _epoch)
         {
             // A repeat (heartbeat): only correct a countdown that drifted by more than a frame or two.
@@ -94,6 +111,8 @@ public sealed class PauseView
         _phase = PausePhase.Running;
         _pausedBy = 0;
         _epoch = -1;
+        Voted = new ulong[0];
+        Needed = 0;
         _goUntil = -1f;
         return wasFrozen;
     }

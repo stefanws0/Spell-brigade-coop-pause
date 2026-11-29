@@ -24,6 +24,9 @@ public sealed class ModdedRoster
     public bool IsModded(ulong client, float now) =>
         _lastHello.TryGetValue(client, out var at) && now - at <= ForgetSeconds;
 
+    /// <summary>Every client that said hello recently.</summary>
+    public IEnumerable<ulong> Modded(float now) => _lastHello.Where(e => now - e.Value <= ForgetSeconds).Select(e => e.Key);
+
     /// <summary>The players in the run (other than the host) who haven't said hello, sorted.</summary>
     public List<ulong> Missing(IEnumerable<ulong> players, ulong hostClient, float now) =>
         players.Where(p => p != hostClient && !IsModded(p, now)).Distinct().OrderBy(p => p).ToList();

@@ -31,10 +31,12 @@ public class PauseRunner : MonoBehaviour
     private static bool _wasInRun;
     private static int _broadcastEpoch = -1;
     private static float _nextHeartbeat;
+    private static PauseState _lastBroadcast = PauseState.Running(-1);
     private static float _askedAt = -1f;
     private static float _noHostModUntil = -1f;
     private static float _deniedUntil = -1f;
     private static string _deniedText = "";
+    private static bool _wasCoop;
     private static bool _menuPaused;
     private static bool _menuSawPause;
     private const float NoAnswerSeconds = 2f;
@@ -62,6 +64,9 @@ public class PauseRunner : MonoBehaviour
             bool connected = PauseNet.Connected(nm);
             bool host = !connected || PauseNet.IsHost(nm); // alone or not networked: we decide
             bool inRun = InRun();
+            bool coop = PauseNet.InCoop(nm);
+            if (!coop && _wasCoop) LeaveCoop(nm, host, now);
+            _wasCoop = coop;
 
             if (connected != _wasConnected)
             {
@@ -73,7 +78,7 @@ public class PauseRunner : MonoBehaviour
             _wasInRun = inRun;
 
             int menu = PauseMenuWatch.Update(now);
-            if (inRun && ModConfig.Enabled.Value) HandleInput(nm, host, menu, now);
+            if (inRun && coop && ModConfig.Enabled.Value) HandleInput(nm, host, menu, now);
             else _menuPaused = false;
 
             if (connected && !host && now >= _nextHello)
@@ -85,6 +90,7 @@ public class PauseRunner : MonoBehaviour
             if (host)
             {
                 if (Session.Tick(now)) ModLog.Info("Countdown over: back to the game.");
+                TryResumeByVote(nm, now); // a voter leaving can tip the count
                 Publish(nm, connected, now);
             }
 
@@ -144,7 +150,13 @@ public class PauseRunner : MonoBehaviour
         if (PausePressed())
         {
             _menuPaused = false;
-            Ask(nm, host, now, View.Phase == PausePhase.Paused ? PauseRequest.Resume : PauseRequest.Pause);
+            ulong me = PauseNet.LocalClientId(nm);
+            PauseRequest request;
+            if (View.Phase != PausePhase.Paused) request = PauseRequest.Pause;
+            else if (!View.HasVoted(me)) request = PauseRequest.Resume;
+            else if (host && ModConfig.HostCanForce.Value) request = PauseRequest.Force;
+            else request = PauseRequest.Unvote;
+            Ask(nm, host, now, request);
             return;
         }
 
@@ -165,8 +177,11 @@ public class PauseRunner : MonoBehaviour
         else if (menu < 0 && _menuPaused)
         {
             _menuPaused = false;
-            ModLog.Info("Escape menu closed: resuming.");
-            Ask(nm, host, now, PauseRequest.Resume);
+            if (View.Phase == PausePhase.Paused && !View.HasVoted(PauseNet.LocalClientId(nm)))
+            {
+                ModLog.Info("Escape menu closed: voting to go on.");
+                Ask(nm, host, now, PauseRequest.Resume);
+            }
         }
     }
 
@@ -178,7 +193,7 @@ public class PauseRunner : MonoBehaviour
             return;
         }
 
-        ModLog.Info($"Asking the host to {(request == PauseRequest.Pause ? "pause" : "resume")}.");
+        ModLog.Info($"Asking the host: {request}.");
         PauseNet.SendRequest(nm!, request);
         if (!View.HeardFromHost && _askedAt < 0f) _askedAt = now;
     }
@@ -206,16 +221,43 @@ public class PauseRunner : MonoBehaviour
             changed = Session.RequestPause(client);
             if (changed) ModLog.Info($"Paused by player {client}.");
         }
+        else if (request == PauseRequest.Force)
+        {
+            if (client != PauseNet.ServerClientId || !ModConfig.HostCanForce.Value) return;
+            changed = Session.StartCountdown(now, ModConfig.CountdownSeconds.Value);
+            if (changed) ModLog.Info("The host forced the countdown.");
+        }
+        else if (request == PauseRequest.Unvote)
+        {
+            changed = Session.Unvote(client);
+            if (changed) ModLog.Info($"Player {client} took their vote back.");
+        }
         else
         {
-            // If the player who paused has left, anyone may resume.
-            bool onlyPauser = ModConfig.OnlyPauserResumes.Value && PauseNet.IsConnected(nm, Session.PausedBy);
-            changed = Session.RequestResume(client, now, ModConfig.CountdownSeconds.Value, onlyPauser, PauseNet.ServerClientId);
-            if (changed) ModLog.Info($"Player {client} resumes: {ModConfig.CountdownSeconds.Value:0.#} s countdown.");
-            else if (Session.Phase == PausePhase.Paused) ModLog.Info($"Player {client} may not resume (only the player who paused can).");
+            changed = Session.Vote(client);
+            if (changed) ModLog.Info($"Player {client} votes to go on.");
+            changed |= TryResumeByVote(nm, now);
         }
 
         if (changed) Publish(nm, PauseNet.Connected(nm), now);
+    }
+
+    /// <summary>The players who can vote: the host and every client whose mod said hello and is still connected.</summary>
+    private static HashSet<ulong> Voters(NetworkManager? nm, float now)
+    {
+        var voters = new HashSet<ulong> { PauseNet.ServerClientId };
+        foreach (var c in Roster.Modded(now))
+            if (PauseNet.IsConnected(nm, c)) voters.Add(c);
+        return voters;
+    }
+
+    private static bool TryResumeByVote(NetworkManager? nm, float now)
+    {
+        var voters = Voters(nm, now);
+        if (!Session.TryResumeByVote(voters, ModConfig.ResumeVote.Value, now, ModConfig.CountdownSeconds.Value)) return false;
+        ModLog.Info($"Enough votes ({VoteRules.Needed(voters.Count, ModConfig.ResumeVote.Value)} of {voters.Count}): " +
+                    $"{ModConfig.CountdownSeconds.Value:0.#} s countdown.");
+        return true;
     }
 
     private static string MissingLine()
@@ -248,11 +290,12 @@ public class PauseRunner : MonoBehaviour
 
     private static void Publish(NetworkManager? nm, bool connected, float now)
     {
-        var state = Session.Snapshot(now);
-        bool changed = state.Epoch != _broadcastEpoch;
+        var state = Session.Snapshot(now, Voters(nm, now), ModConfig.ResumeVote.Value);
+        bool changed = state.Epoch != _broadcastEpoch || !state.Equals(_lastBroadcast);
         if (changed)
         {
             _broadcastEpoch = state.Epoch;
+            _lastBroadcast = state;
             View.Apply(state, now);
         }
 
@@ -288,6 +331,19 @@ public class PauseRunner : MonoBehaviour
 
         Session.ClearCooldowns();
         if (View.Reset()) ModLog.Info("Run over: unfrozen.");
+    }
+
+    /// <summary>Everyone else left: single player again, so let go of any pause.</summary>
+    private static void LeaveCoop(NetworkManager? nm, bool host, float now)
+    {
+        _menuPaused = false;
+        if (host && Session.ForceRun())
+        {
+            ModLog.Info("Everyone else left: unpaused (the mod is off in single player).");
+            Publish(nm, PauseNet.Connected(nm), now);
+        }
+
+        if (View.Reset()) ModLog.Info("Single player again: unfrozen.");
     }
 
     private static void LeaveSession(string why)
@@ -338,10 +394,14 @@ public class PauseRunner : MonoBehaviour
         {
             case PausePhase.Paused:
             {
-                bool mine = View.PausedBy == PauseNet.LocalClientId(nm);
-                bool mayResume = !ModConfig.OnlyPauserResumes.Value || mine || PauseNet.IsHost(nm);
-                string who = mine ? "You paused" : $"{PlayerNames.Of(View.PausedBy)} paused";
-                string hint = (mayResume ? $"{who}  ·  press {key} to resume" : who) + MissingLine();
+                ulong me = PauseNet.LocalClientId(nm);
+                bool host = !PauseNet.Connected(nm) || PauseNet.IsHost(nm);
+                string who = View.PausedBy == me ? "You paused" : $"{PlayerNames.Of(View.PausedBy)} paused";
+                string votes = View.Needed > 1 ? $"  ·  votes to go on: {View.Voted.Count}/{View.Needed}" : "";
+                string action = !View.HasVoted(me) ? $"press {key} to vote to go on"
+                    : host && ModConfig.HostCanForce.Value ? $"you voted  ·  press {key} again to go on anyway"
+                    : $"you voted  ·  press {key} to take it back";
+                string hint = $"{who}{votes}\n{action}" + MissingLine();
                 PauseOverlay.Show("PAUSED", hint, true, PlayerNames.ColorOf(View.PausedBy), now);
                 return;
             }

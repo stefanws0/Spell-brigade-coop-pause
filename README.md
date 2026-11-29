@@ -9,7 +9,8 @@ The game uses Unity Netcode for GameObjects, with one player hosting. The mod ad
 (`SpellBrigadeCoopPause.State`), the same way the Minimap mod shares found objectives:
 
 1. A player presses P, or opens the Escape menu (`Game/PauseMenuWatch`, reads `PauseMenuManager.IsOpen`). A client sends a pause request to the host; the host handles its own press directly.
-2. The host decides (`Core/PauseSession`): pause, start the countdown, or ignore. Every change gets a higher epoch
+2. The host decides (`Core/PauseSession`): pause, count a vote to go on (the countdown starts once enough players with
+   the mod have voted, see `VoteRules`), or ignore. Every change gets a higher epoch
    number, and the host sends the new state to everyone. While paused it repeats the state every second, so late
    joiners catch up and a lost message can't leave anyone frozen.
 3. Every player with the mod freezes their own game with `Time.timeScale = 0` while paused or counting down, and runs
@@ -18,6 +19,9 @@ The game uses Unity Netcode for GameObjects, with one player hosting. The mod ad
 4. Failsafes: a client unfreezes by itself if the host goes quiet for 6 seconds, and everyone unfreezes when the run
    ends or they leave the session. If the game changes the time scale itself while we hold it, that value is what
    gets put back afterwards (`Core/TimeScaleKeeper`).
+
+The mod only acts in co-op (`PauseNet.InCoop`: we joined someone, or we host and another wizard is in the run). In
+single player it stays out of the way.
 
 Netcode keeps sending messages while the time scale is 0, since it runs on unscaled time.
 

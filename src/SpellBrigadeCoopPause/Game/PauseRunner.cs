@@ -1,0 +1,249 @@
+namespace SpellBrigadeCoopPause.Game;
+
+using System;
+using SpellBrigadeCoopPause.Core;
+using Unity.Netcode;
+using UnityEngine;
+using UnityEngine.InputSystem;
+
+/// <summary>
+/// Once per frame, on unscaled time (it has to keep running while the game stands still):
+///  1. reads the pause key and asks the host (or, as the host or alone, decides straight away);
+///  2. as the host: ends countdowns, broadcasts every change and repeats the state each second while paused;
+///  3. freezes or unfreezes the game (<see cref="Time.timeScale"/>) and draws the overlay.
+/// The host has to run the mod: enemies, spawns and timers run on the host's game, so its time scale is what
+/// stops the world for everyone.
+/// </summary>
+public class PauseRunner : MonoBehaviour
+{
+    private const float HeartbeatSeconds = 1f;
+
+    private static readonly PauseSession Session = new();
+    private static readonly PauseView View = new();
+    private static readonly TimeScaleKeeper Keeper = new();
+
+    private static bool _wasConnected;
+    private static bool _wasInRun;
+    private static int _broadcastEpoch = -1;
+    private static float _nextHeartbeat;
+    private static float _askedAt = -1f;
+    private static float _noHostModUntil = -1f;
+    private const float NoAnswerSeconds = 2f;
+
+    public PauseRunner(IntPtr ptr) : base(ptr)
+    {
+    }
+
+    public static void Init()
+    {
+        PauseNet.RequestReceived = OnRequest;
+        PauseNet.StateReceived = state => View.Apply(state, Time.unscaledTime);
+    }
+
+    public void Update()
+    {
+        float now = Time.unscaledTime;
+        try
+        {
+            var nm = PauseNet.Manager;
+            PauseNet.EnsureHandler(nm);
+            bool connected = PauseNet.Connected(nm);
+            bool host = !connected || PauseNet.IsHost(nm); // alone or not networked: we decide
+            bool inRun = InRun();
+
+            if (connected != _wasConnected)
+            {
+                _wasConnected = connected;
+                LeaveSession(connected ? "joined a session" : "left the session");
+            }
+
+            if (_wasInRun && !inRun) EndRun(nm, host, now);
+            _wasInRun = inRun;
+
+            if (inRun && ModConfig.Enabled.Value && PausePressed()) OnLocalPress(nm, host, now);
+
+            if (host)
+            {
+                if (Session.Tick(now)) ModLog.Info("Countdown over: back to the game.");
+                Publish(nm, connected, now);
+            }
+
+            if (View.Tick(now, hostSendsHeartbeats: connected && !host) && !host)
+                ModLog.Info("Unfrozen (countdown over, or the host stopped answering).");
+            if (View.HeardFromHost) _askedAt = -1f;
+            else if (_askedAt >= 0f && now - _askedAt > NoAnswerSeconds)
+            {
+                _askedAt = -1f;
+                _noHostModUntil = now + 4f;
+                ModLog.Warn("The host didn't answer the pause request: it probably doesn't have Co-op Pause installed.");
+            }
+        }
+        catch (Exception ex)
+        {
+            ModLog.ErrorThrottled("runner", ex, now);
+        }
+    }
+
+    /// <summary>After everything else has run this frame, so the game can't sneak a frame through.</summary>
+    public void LateUpdate()
+    {
+        float now = Time.unscaledTime;
+        try
+        {
+            var set = Keeper.Update(View.Frozen, Time.timeScale);
+            if (set != null)
+            {
+                ModLog.StepOnce($"timescale-{set.Value}", $"first Time.timeScale = {set.Value}");
+                Time.timeScale = set.Value;
+            }
+
+            DrawOverlay(now);
+        }
+        catch (Exception ex)
+        {
+            ModLog.ErrorThrottled("late", ex, now);
+        }
+    }
+
+    /// <summary>Marks a normal quit, so the next start can tell a crash from a clean exit.</summary>
+    public void OnApplicationQuit()
+    {
+        if (Keeper.Holding) Time.timeScale = 1f;
+        ModLog.Step(ModLog.CleanExit);
+    }
+
+    // ---------------------------------------------------------------- input and requests
+
+    private static void OnLocalPress(NetworkManager? nm, bool host, float now)
+    {
+        var request = View.Phase == PausePhase.Paused ? PauseRequest.Resume : PauseRequest.Pause;
+        if (host)
+        {
+            OnRequest(PauseNet.LocalClientId(nm), request);
+            return;
+        }
+
+        ModLog.Info($"Asking the host to {(request == PauseRequest.Pause ? "pause" : "resume")}.");
+        PauseNet.SendRequest(nm!, request);
+        if (!View.HeardFromHost && _askedAt < 0f) _askedAt = now;
+    }
+
+    /// <summary>Host side: a request from a player (or from the host itself).</summary>
+    private static void OnRequest(ulong client, PauseRequest request)
+    {
+        float now = Time.unscaledTime;
+        if (!ModConfig.Enabled.Value || !InRun()) return;
+        var nm = PauseNet.Manager;
+        bool changed;
+        if (request == PauseRequest.Pause)
+        {
+            changed = Session.RequestPause(client);
+            if (changed) ModLog.Info($"Paused by player {client}.");
+        }
+        else
+        {
+            // If the player who paused has left, anyone may resume.
+            bool onlyPauser = ModConfig.OnlyPauserResumes.Value && PauseNet.IsConnected(nm, Session.PausedBy);
+            changed = Session.RequestResume(client, now, ModConfig.CountdownSeconds.Value, onlyPauser, PauseNet.ServerClientId);
+            if (changed) ModLog.Info($"Player {client} resumes: {ModConfig.CountdownSeconds.Value:0.#} s countdown.");
+            else if (Session.Phase == PausePhase.Paused) ModLog.Info($"Player {client} may not resume (only the player who paused can).");
+        }
+
+        if (changed) Publish(nm, PauseNet.Connected(nm), now);
+    }
+
+    private static bool PausePressed()
+    {
+        var kb = Keyboard.current;
+        if (kb == null) return false;
+        var name = ModConfig.PauseKey.Value;
+        if (string.IsNullOrEmpty(name) || !Enum.TryParse(name, true, out Key key) || key == Key.None) return false;
+        var control = kb[key];
+        return control != null && control.wasPressedThisFrame;
+    }
+
+    // ---------------------------------------------------------------- host: publishing
+
+    private static void Publish(NetworkManager? nm, bool connected, float now)
+    {
+        var state = Session.Snapshot(now);
+        bool changed = state.Epoch != _broadcastEpoch;
+        if (changed)
+        {
+            _broadcastEpoch = state.Epoch;
+            View.Apply(state, now);
+        }
+
+        if (!connected) return;
+        bool heartbeat = Session.Phase != PausePhase.Running && now >= _nextHeartbeat;
+        if (!changed && !heartbeat) return;
+        _nextHeartbeat = now + HeartbeatSeconds;
+        PauseNet.Broadcast(nm!, state);
+    }
+
+    private static void EndRun(NetworkManager? nm, bool host, float now)
+    {
+        if (host && Session.ForceRun())
+        {
+            ModLog.Info("Run over while paused: unpaused.");
+            Publish(nm, PauseNet.Connected(nm), now);
+        }
+
+        if (View.Reset()) ModLog.Info("Run over: unfrozen.");
+    }
+
+    private static void LeaveSession(string why)
+    {
+        Session.ForceRun();
+        _broadcastEpoch = -1;
+        _askedAt = -1f;
+        if (View.Reset()) ModLog.Info($"Unfrozen: {why}.");
+    }
+
+    private static bool InRun()
+    {
+        try
+        {
+            var rm = RunManager.Instance;
+            return rm != null && rm.runHasStarted;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    // ---------------------------------------------------------------- overlay
+
+    private static void DrawOverlay(float now)
+    {
+        if (!ModConfig.Enabled.Value)
+        {
+            PauseOverlay.Hide();
+            return;
+        }
+
+        var nm = PauseNet.Manager;
+        string key = ModConfig.PauseKey.Value.ToUpperInvariant();
+        switch (View.Phase)
+        {
+            case PausePhase.Paused:
+            {
+                bool mine = View.PausedBy == PauseNet.LocalClientId(nm);
+                bool mayResume = !ModConfig.OnlyPauserResumes.Value || mine || PauseNet.IsHost(nm);
+                string who = mine ? "You paused" : $"{PlayerNames.Of(View.PausedBy)} paused";
+                string hint = mayResume ? $"{who}  ·  press {key} to resume" : who;
+                PauseOverlay.Show("PAUSED", hint, true, PlayerNames.ColorOf(View.PausedBy), now);
+                return;
+            }
+            case PausePhase.Countdown:
+                PauseOverlay.Show(View.CountdownNumber(now).ToString(), $"press {key} to pause again", true, null, now);
+                return;
+            default:
+                if (View.ShowGo(now)) PauseOverlay.Show("GO!", "", false, null, now);
+                else if (now < _noHostModUntil) PauseOverlay.Show("", "Can't pause: the host needs Co-op Pause installed", false, null, now);
+                else PauseOverlay.Hide();
+                return;
+        }
+    }
+}

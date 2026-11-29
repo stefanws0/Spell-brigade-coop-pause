@@ -1,0 +1,192 @@
+namespace SpellBrigadeCoopPause.Tests;
+
+using SpellBrigadeCoopPause.Core;
+using Xunit;
+
+public class PauseStateTests
+{
+    [Fact]
+    public void StateRoundTrips()
+    {
+        var s = new PauseState(PausePhase.Countdown, 3, 2500, 7);
+        Assert.True(PauseState.TryDecode(s.Encode(), out var back));
+        Assert.Equal(s, back);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("CP1;S;9;0;0;1")]
+    [InlineData("CP2;S;1;0;0;1")]
+    [InlineData("CP1;R;1")]
+    [InlineData("CP1;S;1;0;-5;1")]
+    public void BadStatesAreRejected(string? payload) => Assert.False(PauseState.TryDecode(payload, out _));
+
+    [Fact]
+    public void RequestRoundTrips()
+    {
+        Assert.True(PauseRequestCodec.TryDecode(PauseRequestCodec.Encode(PauseRequest.Resume), out var r));
+        Assert.Equal(PauseRequest.Resume, r);
+        Assert.False(PauseRequestCodec.TryDecode("CP1;R;7", out _));
+    }
+}
+
+public class PauseSessionTests
+{
+    [Fact]
+    public void PauseCountdownRun()
+    {
+        var s = new PauseSession();
+        Assert.True(s.RequestPause(2));
+        Assert.Equal(PausePhase.Paused, s.Phase);
+        Assert.Equal(2ul, s.PausedBy);
+        Assert.False(s.RequestPause(5)); // already paused: nothing changes
+        Assert.Equal(2ul, s.PausedBy);
+
+        Assert.True(s.RequestResume(5, 10f, 3f, onlyPauser: false, hostClient: 0));
+        Assert.Equal(PausePhase.Countdown, s.Phase);
+        Assert.Equal(3000, s.Snapshot(10f).CountdownMs);
+        Assert.Equal(1000, s.Snapshot(12f).CountdownMs);
+        Assert.False(s.Tick(12.9f));
+        Assert.True(s.Tick(13f));
+        Assert.Equal(PausePhase.Running, s.Phase);
+    }
+
+    [Fact]
+    public void PausingDuringCountdownStopsIt()
+    {
+        var s = new PauseSession();
+        s.RequestPause(1);
+        s.RequestResume(1, 0f, 3f, false, 0);
+        Assert.True(s.RequestPause(4));
+        Assert.Equal(PausePhase.Paused, s.Phase);
+        Assert.Equal(4ul, s.PausedBy);
+        Assert.False(s.Tick(100f));
+    }
+
+    [Fact]
+    public void OnlyPauserOrHostMayResume()
+    {
+        var s = new PauseSession();
+        s.RequestPause(3);
+        Assert.False(s.RequestResume(4, 0f, 3f, onlyPauser: true, hostClient: 0));
+        Assert.True(s.RequestResume(0, 0f, 3f, onlyPauser: true, hostClient: 0));
+    }
+
+    [Fact]
+    public void ZeroCountdownResumesAtOnce()
+    {
+        var s = new PauseSession();
+        s.RequestPause(0);
+        Assert.True(s.RequestResume(0, 0f, 0f, false, 0));
+        Assert.Equal(PausePhase.Running, s.Phase);
+    }
+
+    [Fact]
+    public void EveryChangeBumpsTheEpoch()
+    {
+        var s = new PauseSession();
+        int e0 = s.Epoch;
+        s.RequestPause(1);
+        s.RequestResume(1, 0f, 1f, false, 0);
+        s.Tick(1f);
+        Assert.Equal(e0 + 3, s.Epoch);
+        Assert.False(s.ForceRun());
+        Assert.Equal(e0 + 3, s.Epoch);
+    }
+}
+
+public class PauseViewTests
+{
+    [Fact]
+    public void FollowsTheHost()
+    {
+        var v = new PauseView();
+        Assert.False(v.Frozen);
+        Assert.True(v.Apply(new PauseState(PausePhase.Paused, 2, 0, 1), 0f));
+        Assert.True(v.Frozen);
+        Assert.Equal(2ul, v.PausedBy);
+        Assert.True(v.Apply(new PauseState(PausePhase.Countdown, 2, 3000, 2), 1f));
+        Assert.Equal(3, v.CountdownNumber(1f));
+        Assert.Equal(3, v.CountdownNumber(1.5f));
+        Assert.Equal(2, v.CountdownNumber(2.01f));
+        Assert.Equal(1, v.CountdownNumber(3.99f));
+        Assert.True(v.Frozen);
+        Assert.True(v.Tick(4f, true)); // ends on the local clock
+        Assert.False(v.Frozen);
+        Assert.True(v.ShowGo(4.1f));
+        Assert.False(v.ShowGo(4f + PauseView.GoSeconds));
+    }
+
+    [Fact]
+    public void IgnoresOlderMessages()
+    {
+        var v = new PauseView();
+        v.Apply(new PauseState(PausePhase.Paused, 1, 0, 5), 0f);
+        Assert.False(v.Apply(PauseState.Running(4), 0.1f));
+        Assert.True(v.Frozen);
+    }
+
+    [Fact]
+    public void UnfreezesWhenTheHostGoesQuiet()
+    {
+        var v = new PauseView();
+        v.Apply(new PauseState(PausePhase.Paused, 1, 0, 1), 0f);
+        Assert.False(v.Tick(PauseView.HostSilenceSeconds - 0.1f, true));
+        v.Apply(new PauseState(PausePhase.Paused, 1, 0, 1), PauseView.HostSilenceSeconds - 0.1f); // heartbeat
+        Assert.False(v.Tick(PauseView.HostSilenceSeconds + 1f, true));
+        Assert.True(v.Tick(2f * PauseView.HostSilenceSeconds + 1f, true));
+        Assert.False(v.Frozen);
+    }
+
+    [Fact]
+    public void HostNeverTimesItselfOut()
+    {
+        var v = new PauseView();
+        v.Apply(new PauseState(PausePhase.Paused, 0, 0, 1), 0f);
+        Assert.False(v.Tick(1000f, false));
+        Assert.True(v.Frozen);
+    }
+
+    [Fact]
+    public void LateJoinerMidCountdown()
+    {
+        var v = new PauseView();
+        v.Apply(new PauseState(PausePhase.Countdown, 0, 1200, 9), 50f);
+        Assert.Equal(2, v.CountdownNumber(50f));
+        Assert.True(v.Tick(51.3f, true));
+    }
+
+    [Fact]
+    public void ResetUnfreezesAndForgetsTheEpoch()
+    {
+        var v = new PauseView();
+        v.Apply(new PauseState(PausePhase.Paused, 1, 0, 9), 0f);
+        Assert.True(v.Reset());
+        Assert.False(v.HeardFromHost);
+        Assert.True(v.Apply(new PauseState(PausePhase.Paused, 1, 0, 1), 1f)); // a new host starts again at 1
+    }
+}
+
+public class TimeScaleKeeperTests
+{
+    [Fact]
+    public void FreezesAndGivesBack()
+    {
+        var k = new TimeScaleKeeper();
+        Assert.Null(k.Update(false, 1f));
+        Assert.Equal(0f, k.Update(true, 1f));
+        Assert.Null(k.Update(true, 0f));
+        Assert.Equal(1f, k.Update(false, 0f));
+        Assert.False(k.Holding);
+    }
+
+    [Fact]
+    public void RemembersWhatTheGameSetWhileHeld()
+    {
+        var k = new TimeScaleKeeper();
+        k.Update(true, 0f); // the game was already at 0 (its own menu)
+        Assert.Equal(0f, k.Update(true, 1f)); // menu closed: the game set 1, we hold 0
+        Assert.Equal(1f, k.Update(false, 0f)); // give back 1, not the 0 we started from
+    }
+}

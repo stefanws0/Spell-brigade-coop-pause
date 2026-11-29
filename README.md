@@ -30,7 +30,8 @@ closed:
 dotnet build src/SpellBrigadeCoopPause -c Release -p:DeployToGame=true
 ```
 
-Tests: `dotnet test tests/SpellBrigadeCoopPause.Tests`. Thunderstore zip: `dotnet build src/SpellBrigadeCoopPause -c Release -t:Package`.
+Tests: `dotnet test tests/SpellBrigadeCoopPause.Tests`. Without the game (e.g. in the cloud), `bash tools/compile-check/check.sh`
+compiles the mod against hand-written stand-ins for the game's DLLs: it catches C# mistakes, not API mismatches. Thunderstore zip: `dotnet build src/SpellBrigadeCoopPause -c Release -t:Package`.
 
 ## My other mods
 

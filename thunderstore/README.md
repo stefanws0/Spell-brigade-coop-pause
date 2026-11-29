@@ -1,7 +1,7 @@
 # Co-op Pause
 
-Any player can pause a co-op run for everyone. Press **P** and the whole party freezes, with "PAUSED" and who paused on
-everyone's screen. Press P again and the game counts down 3, 2, 1 before it goes on, so nobody gets hit while their
+Any player can pause a co-op run for everyone. Press **P** and the whole party freezes, with "PAUSED" and the name of whoever
+paused on everyone's screen. Press P again and the game counts down 3, 2, 1 before it goes on, so nobody gets hit while their
 hand is still on the mouse. Press P during the countdown to stop it again.
 
 Opening the game's Escape menu pauses everyone too, and closing it starts the countdown. Closing your menu only

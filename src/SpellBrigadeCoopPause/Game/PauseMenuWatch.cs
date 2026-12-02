@@ -12,6 +12,8 @@ using UObject = UnityEngine.Object;
 internal static class PauseMenuWatch
 {
     private const float LookSeconds = 2f;
+    private const float SearchSeconds = 20f;
+    private static float _nextSearch;
 
     private static PauseMenuManager? _menu;
     private static float _nextLook;
@@ -30,12 +32,17 @@ internal static class PauseMenuWatch
             {
                 _nextLook = now + LookSeconds;
                 ModLog.StepOnce("menu-find", "first PauseMenuManager lookup");
-                var found = UObject.FindObjectsOfType(Il2CppType.Of<PauseMenuManager>(), true);
-                if (found != null && found.Length > 0)
+                // the game keeps a pointer to its Escape menu: no need to search the level for it
+                try { _menu = PauseMenuManager.Instance; }
+                catch { _menu = null; }
+                if (_menu == null && now >= _nextSearch)
                 {
-                    _menu = found[0]?.TryCast<PauseMenuManager>();
-                    if (_menu != null) ModLog.InfoOnce("menu-found", "Found the game's Escape menu.");
+                    _nextSearch = now + SearchSeconds;
+                    var found = UObject.FindObjectsOfType(Il2CppType.Of<PauseMenuManager>(), true);
+                    if (found != null && found.Length > 0) _menu = found[0]?.TryCast<PauseMenuManager>();
                 }
+
+                if (_menu != null) ModLog.InfoOnce("menu-found", "Found the game's Escape menu.");
             }
 
             open = _menu != null && _menu.IsOpen;

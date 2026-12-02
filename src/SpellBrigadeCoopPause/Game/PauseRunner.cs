@@ -90,7 +90,7 @@ public class PauseRunner : MonoBehaviour
             if (host)
             {
                 if (Session.Tick(now)) ModLog.Info("Countdown over: back to the game.");
-                TryResumeByVote(nm, now); // a voter leaving can tip the count
+                if (Session.Phase == PausePhase.Paused) TryResumeByVote(nm, now); // a voter leaving can tip the count
                 Publish(nm, connected, now);
             }
 
@@ -290,6 +290,9 @@ public class PauseRunner : MonoBehaviour
 
     private static void Publish(NetworkManager? nm, bool connected, float now)
     {
+        // Nothing paused and nothing new to tell: skip building the state (it was built every frame, all run long).
+        if (Session.Phase == PausePhase.Running && Session.Epoch == _broadcastEpoch &&
+            _lastBroadcast.Phase == PausePhase.Running) return;
         var state = Session.Snapshot(now, Voters(nm, now), ModConfig.ResumeVote.Value);
         bool changed = state.Epoch != _broadcastEpoch || !state.Equals(_lastBroadcast);
         if (changed)

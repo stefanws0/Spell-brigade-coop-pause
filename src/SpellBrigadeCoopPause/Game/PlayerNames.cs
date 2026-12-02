@@ -20,7 +20,9 @@ internal static class PlayerNames
     private const int MaxLength = 24;
 
     private static readonly Dictionary<ulong, string> Names = new();
+    private const float SearchSeconds = 30f;
     private static float _nextLook = -1f;
+    private static float _nextSearch = -1f;
 
     /// <summary>The client ids of every wizard in the run (from the same lookup as the names).</summary>
     public static IEnumerable<ulong> PlayerIds
@@ -51,16 +53,29 @@ internal static class PlayerNames
             ModLog.StepOnce("names", "first GameplayPlayerIdentity name lookup");
             Names.Clear();
             Ids.Clear();
-            foreach (var obj in UObject.FindObjectsOfType(Il2CppType.Of<GameplayPlayerIdentity>()))
+            // The game's own list of the wizards in the run: reading it costs nothing. Searching the whole level
+            // for them instead (every object the game has loaded) cost the host a dropped frame every 2 s.
+            Il2CppSystem.Collections.Generic.List<GameplayPlayerIdentity>? listed = null;
+            try
             {
-                var identity = obj?.TryCast<GameplayPlayerIdentity>();
-                if (identity == null) continue;
-                Ids.Add(identity.OwnerClientId);
-                string? name = identity.GetDisplayName();
-                if (string.IsNullOrWhiteSpace(name)) continue;
-                name = name.Trim();
-                if (name.Length > MaxLength) name = name.Substring(0, MaxLength - 1) + "…";
-                Names[identity.OwnerClientId] = name;
+                var mgr = GameplayPlayerManager.Instance;
+                listed = mgr != null ? mgr.Identities : null;
+            }
+            catch
+            {
+                listed = null;
+            }
+
+            if (listed != null)
+            {
+                for (int i = 0; i < listed.Count; i++) Note(listed[i]);
+            }
+            else if (now >= _nextSearch)
+            {
+                // no player manager (menus, or a game update moved it): search, but rarely
+                _nextSearch = now + SearchSeconds;
+                foreach (var obj in UObject.FindObjectsOfType(Il2CppType.Of<GameplayPlayerIdentity>()))
+                    Note(obj?.TryCast<GameplayPlayerIdentity>());
             }
 
             ModLog.InfoOnce("names-found", $"Player names for the pause screen: {Names.Count} found.");
@@ -70,6 +85,17 @@ internal static class PlayerNames
             _nextLook = now + 30f;
             ModLog.ErrorThrottled("player-name", ex, now, 60f);
         }
+    }
+
+    private static void Note(GameplayPlayerIdentity? identity)
+    {
+        if (identity == null) return;
+        Ids.Add(identity.OwnerClientId);
+        string? name = identity.GetDisplayName();
+        if (string.IsNullOrWhiteSpace(name)) return;
+        name = name.Trim();
+        if (name.Length > MaxLength) name = name.Substring(0, MaxLength - 1) + "…";
+        Names[identity.OwnerClientId] = name;
     }
 
     /// <summary>"Bob", "Bob and Ann", "Bob, Ann and Cy".</summary>

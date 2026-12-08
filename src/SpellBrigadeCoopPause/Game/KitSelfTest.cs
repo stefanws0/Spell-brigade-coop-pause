@@ -32,6 +32,8 @@ internal static class KitSelfTest
 
     private static IEnumerator PauseAndResume()
     {
+        var look0 = ModConfig.Look.Value;
+        ModConfig.Look.Value = OverlayLook.Plain; // first pass: the plain look, whatever the setting says
         float scale0 = Time.timeScale;
         int sounds0 = PauseSound.Played;
         PauseRunner.TestRequest(PauseRequest.Pause);
@@ -59,8 +61,7 @@ internal static class KitSelfTest
         Mark($"countdown sounds played: {played} (3 ticks + GO expected with the default 3 s countdown)");
         Check(played == 4, $"a tick on 3, 2, 1 and a sound on GO ({played} played)");
 
-        // the banner look, switched on only for this pass
-        var look0 = ModConfig.Look.Value;
+        // second pass: the banner look
         ModConfig.Look.Value = OverlayLook.Banner;
         try
         {

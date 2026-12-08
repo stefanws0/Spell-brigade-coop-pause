@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.4
+
+- The banner look (dark band with gold lines, game visible above and below) is now the default for the pause text. Set `Look = Plain` under [Overlay] for the old look. If you already ran 0.1.3, your config keeps its saved value until you change it.
+
 ## 0.1.3
 
 - New optional look for the pause text: a dark band with gold lines across the middle of the screen, with the game still visible above and below. Set `Look = Banner` under [Overlay]; the plain look stays the default.

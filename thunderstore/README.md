@@ -32,5 +32,8 @@ In `BepInEx/config/com.stefanws0.spellbrigadecooppause.cfg`, created on first la
 - `ResumeVote`: how many must vote to go on: `Majority` (more than half: 2 of 2, 2 of 3, 3 of 4), `Half`
   (1 of 2, 2 of 3, 2 of 4) or `All`. Only players with the mod vote. The host's setting is used.
 - `HostCanForce`: the host can go on without enough votes by pressing P again (default on)
+- `Look` (under `[Overlay]`): `Banner` (default, a dark band with gold lines across the middle, the game stays
+  visible above and below) or `Plain` (text over the darkened game)
+- `[Sound]`: the countdown ticks and the GO sound can be changed, made quieter or switched off
 
 Source and bug reports: https://github.com/stefanws0/Spell-brigade-coop-pause

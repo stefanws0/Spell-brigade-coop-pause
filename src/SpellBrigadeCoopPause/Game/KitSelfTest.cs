@@ -39,6 +39,7 @@ internal static class KitSelfTest
         Check(PauseRunner.TestPhase == PausePhase.Paused, "paused after the request");
         Check(Time.timeScale == 0f, $"the game clock stands still while paused (timeScale {Time.timeScale})");
         Capture("paused");
+        yield return 0.3f; // the capture is taken at the end of a later frame: stay paused until it is
         PauseRunner.TestRequest(PauseRequest.Resume);
         yield return 0.08f;
         Capture("countdown-3-pop");
@@ -57,5 +58,26 @@ internal static class KitSelfTest
         int played = PauseSound.Played - sounds0;
         Mark($"countdown sounds played: {played} (3 ticks + GO expected with the default 3 s countdown)");
         Check(played == 4, $"a tick on 3, 2, 1 and a sound on GO ({played} played)");
+
+        // the banner look, switched on only for this pass
+        var look0 = ModConfig.Look.Value;
+        ModConfig.Look.Value = OverlayLook.Banner;
+        try
+        {
+            PauseRunner.TestRequest(PauseRequest.Pause);
+            yield return 1f;
+            Check(PauseOverlay.BannerShown, "the banner look shows its band while paused");
+            Capture("banner-paused");
+            yield return 0.3f;
+            PauseRunner.TestRequest(PauseRequest.Resume);
+            yield return 0.5f;
+            Capture("banner-countdown-3");
+            yield return 4.3f;
+            Check(PauseRunner.TestPhase == PausePhase.Running, "running again after the banner pass");
+        }
+        finally
+        {
+            ModConfig.Look.Value = look0;
+        }
     }
 }

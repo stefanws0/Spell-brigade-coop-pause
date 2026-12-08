@@ -22,8 +22,16 @@ internal static class PauseOverlay
     private static readonly Color VeilColor = new(0f, 0f, 0f, 0.55f);
     private static readonly Color TextColor = new(0.99f, 0.97f, 0.81f, 1f);
 
+    private static readonly Color BannerColor = new(0.05f, 0.06f, 0.11f, 0.88f);
+    private static readonly Color BannerLineColor = new(0.86f, 0.70f, 0.36f, 1f);
+
     private static GameObject? _root;
     private static Image? _veil;
+    private static GameObject? _banner;
+    private static bool? _bannerLaidOut;
+
+    /// <summary>True while the banner look is on screen (for the self-test).</summary>
+    public static bool BannerShown => _banner != null && _banner.activeInHierarchy;
     private static TextMeshProUGUI? _big;
     private static TextMeshProUGUI? _small;
     private static TMP_FontAsset? _font;
@@ -46,6 +54,9 @@ internal static class PauseOverlay
     {
         if (!Ensure(now)) return;
         if (!_root!.activeSelf) _root.SetActive(true);
+        bool banner = ModConfig.Look.Value == OverlayLook.Banner;
+        if (_bannerLaidOut != banner) Layout(banner);
+        veil &= !banner; // the banner carries the text on its own: the game stays visible above and below it
         if (_veil!.enabled != veil) _veil.enabled = veil;
         if (_shownBig != big)
         {
@@ -94,6 +105,17 @@ internal static class PauseOverlay
             _veil.raycastTarget = false; // never block the game's own menus
             Stretch(_veil.rectTransform, Vector2.zero, Vector2.one);
 
+            _banner = new GameObject("Banner");
+            _banner.layer = UiLayer;
+            _banner.transform.SetParent(_root.transform, false);
+            var band = _banner.AddComponent<Image>();
+            band.color = BannerColor;
+            band.raycastTarget = false;
+            Stretch(band.rectTransform, new Vector2(0f, 0.36f), new Vector2(1f, 0.68f));
+            BannerLine("Top", 1f);
+            BannerLine("Bottom", 0f);
+            _banner.SetActive(false);
+
             _big = NewText("Big", 160f, new Vector2(0f, 0.45f), new Vector2(1f, 0.75f));
             _small = NewText("Small", 40f, new Vector2(0f, 0.2f), new Vector2(1f, 0.45f));
             TryGameFont(now);
@@ -107,6 +129,39 @@ internal static class PauseOverlay
             if (_root != null) UObject.Destroy(_root);
             _root = null;
             return false;
+        }
+    }
+
+    /// <summary>A thin gold line along the banner's top (1) or bottom (0) edge.</summary>
+    private static void BannerLine(string name, float edge)
+    {
+        var go = new GameObject(name);
+        go.layer = UiLayer;
+        go.transform.SetParent(_banner!.transform, false);
+        var img = go.AddComponent<Image>();
+        img.color = BannerLineColor;
+        img.raycastTarget = false;
+        var rt = img.rectTransform;
+        rt.anchorMin = new Vector2(0f, edge);
+        rt.anchorMax = new Vector2(1f, edge);
+        rt.offsetMin = new Vector2(0f, -1.5f);
+        rt.offsetMax = new Vector2(0f, 1.5f);
+    }
+
+    /// <summary>Plain: text over the game. Banner: both lines sit inside the dark band.</summary>
+    private static void Layout(bool banner)
+    {
+        _bannerLaidOut = banner;
+        if (_banner != null && _banner.activeSelf != banner) _banner.SetActive(banner);
+        if (banner)
+        {
+            Stretch(_big!.rectTransform, new Vector2(0f, 0.46f), new Vector2(1f, 0.68f));
+            Stretch(_small!.rectTransform, new Vector2(0f, 0.36f), new Vector2(1f, 0.47f));
+        }
+        else
+        {
+            Stretch(_big!.rectTransform, new Vector2(0f, 0.45f), new Vector2(1f, 0.75f));
+            Stretch(_small!.rectTransform, new Vector2(0f, 0.2f), new Vector2(1f, 0.45f));
         }
     }
 

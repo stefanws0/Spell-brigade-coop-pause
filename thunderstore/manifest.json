@@ -1,6 +1,6 @@
 {
   "name": "Coop_Pause",
-  "version_number": "0.1.2",
+  "version_number": "0.1.3",
   "website_url": "https://github.com/stefanws0/Spell-brigade-coop-pause",
   "description": "Any player can pause a co-op run for everyone (P by default). Resuming counts down 3-2-1 so nobody gets caught off guard. The host must have it.",
   "dependencies": [

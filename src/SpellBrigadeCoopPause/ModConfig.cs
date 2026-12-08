@@ -4,8 +4,16 @@ using BepInEx.Configuration;
 using SpellBrigadeCoopPause.Core;
 
 /// <summary>BepInEx/config/com.stefanws0.spellbrigadecooppause.cfg</summary>
+/// <summary>How the pause text is dressed.</summary>
+public enum OverlayLook
+{
+    Plain,
+    Banner,
+}
+
 internal static class ModConfig
 {
+    public static ConfigEntry<OverlayLook> Look = null!;
     public static ConfigEntry<bool> Enabled = null!;
     public static ConfigEntry<string> PauseKey = null!;
     public static ConfigEntry<bool> PauseWithMenu = null!;
@@ -31,6 +39,9 @@ internal static class ModConfig
         CountdownSeconds = cfg.Bind("General", "CountdownSeconds", 3f, new ConfigDescription(
             "Countdown before the game goes on after someone resumes. The host's setting is the one everyone gets. 0 resumes at once.",
             new AcceptableValueRange<float>(0f, 10f)));
+        Look = cfg.Bind("Overlay", "Look", OverlayLook.Plain,
+            "How the pause text looks. Plain: text over the darkened game. Banner: a dark band with gold lines across the " +
+            "middle of the screen, the game stays visible above and below. Can be changed while playing.");
         Sounds = cfg.Bind("Sound", "Enabled", true, "The countdown ticks on every number and plays a sound on GO (borrowed from the game's own sounds).");
         SoundVolume = cfg.Bind("Sound", "Volume", 0.8f, new ConfigDescription("Volume of the countdown sounds.", new AcceptableValueRange<float>(0f, 1f)));
         TickSound = cfg.Bind("Sound", "Tick", "event:/UI/Missions/UI_Missions_TimerTick", "The tick on 3, 2, 1: one of the game's own sound events (event:/ path). Empty = silent.");

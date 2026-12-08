@@ -11,7 +11,7 @@ public class Plugin : BasePlugin
 {
     public const string Guid = "com.stefanws0.spellbrigadecooppause";
     public const string Name = "SpellBrigadeCoopPause";
-    public const string Version = "0.1.2";
+    public const string Version = "0.1.3";
 
     public override void Load()
     {

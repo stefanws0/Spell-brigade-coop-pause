@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.3
+
+- New optional look for the pause text: a dark band with gold lines across the middle of the screen, with the game still visible above and below. Set `Look = Banner` under [Overlay]; the plain look stays the default.
+
 ## 0.1.2
 
 - The resume countdown now ticks on 3, 2, 1 and plays a sound on GO, so you hear the game coming back even when you look away. Each number (and GO!) also pops in instead of just appearing. They are the game's own sounds and can be changed or switched off under [Sound].

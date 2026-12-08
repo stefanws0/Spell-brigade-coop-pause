@@ -199,6 +199,11 @@ public class PauseRunner : MonoBehaviour
     }
 
     /// <summary>Host side: a request from a player (or from the host itself).</summary>
+    /// <summary>Self-test only (Test Kit): a request as if this player pressed the pause key, also in single player.</summary>
+    internal static void TestRequest(PauseRequest request) => OnRequest(PauseNet.LocalClientId(PauseNet.Manager), request);
+
+    internal static PausePhase TestPhase => View.Phase;
+
     private static void OnRequest(ulong client, PauseRequest request)
     {
         float now = Time.unscaledTime;
@@ -409,9 +414,12 @@ public class PauseRunner : MonoBehaviour
                 return;
             }
             case PausePhase.Countdown:
+                PauseSound.Number(View.CountdownNumber(now));
                 PauseOverlay.Show(View.CountdownNumber(now).ToString(), $"press {key} to pause again" + MissingLine(), true, null, now);
                 return;
             default:
+                if (View.ShowGo(now)) PauseSound.Go();
+                else PauseSound.Reset();
                 if (View.ShowGo(now)) PauseOverlay.Show("GO!", "", false, null, now);
                 else if (now < _deniedUntil) PauseOverlay.Show("", _deniedText, false, null, now);
                 else if (now < _noHostModUntil) PauseOverlay.Show("", "Can't pause: the host needs Co-op Pause installed", false, null, now);

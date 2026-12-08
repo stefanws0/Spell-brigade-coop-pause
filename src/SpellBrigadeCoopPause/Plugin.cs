@@ -6,11 +6,12 @@ using SpellBrigadeCoopPause.Game;
 
 /// <summary>BepInEx entry point: config and the per-frame runner. No Harmony patches.</summary>
 [BepInPlugin(Guid, Name, Version)]
+[BepInDependency("com.stefanws0.spellbrigadetestkit", BepInDependency.DependencyFlags.SoftDependency)]
 public class Plugin : BasePlugin
 {
     public const string Guid = "com.stefanws0.spellbrigadecooppause";
     public const string Name = "SpellBrigadeCoopPause";
-    public const string Version = "0.1.1";
+    public const string Version = "0.1.2";
 
     public override void Load()
     {
@@ -20,6 +21,7 @@ public class Plugin : BasePlugin
         ModLog.Step("Load: registering PauseRunner");
         PauseRunner.Init();
         AddComponent<PauseRunner>();
+        KitSelfTest.Register();
         ModLog.Step("Load: done");
         ModLog.Info($"{Name} {Version} loaded. Pause key: {ModConfig.PauseKey.Value}.");
     }

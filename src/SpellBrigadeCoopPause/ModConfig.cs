@@ -10,6 +10,10 @@ internal static class ModConfig
     public static ConfigEntry<string> PauseKey = null!;
     public static ConfigEntry<bool> PauseWithMenu = null!;
     public static ConfigEntry<float> CountdownSeconds = null!;
+    public static ConfigEntry<bool> Sounds = null!;
+    public static ConfigEntry<float> SoundVolume = null!;
+    public static ConfigEntry<string> TickSound = null!;
+    public static ConfigEntry<string> GoSound = null!;
     public static ConfigEntry<VoteRule> ResumeVote = null!;
     public static ConfigEntry<bool> HostCanForce = null!;
     public static ConfigEntry<float> PauseCooldownSeconds = null!;
@@ -27,6 +31,10 @@ internal static class ModConfig
         CountdownSeconds = cfg.Bind("General", "CountdownSeconds", 3f, new ConfigDescription(
             "Countdown before the game goes on after someone resumes. The host's setting is the one everyone gets. 0 resumes at once.",
             new AcceptableValueRange<float>(0f, 10f)));
+        Sounds = cfg.Bind("Sound", "Enabled", true, "The countdown ticks on every number and plays a sound on GO (borrowed from the game's own sounds).");
+        SoundVolume = cfg.Bind("Sound", "Volume", 0.8f, new ConfigDescription("Volume of the countdown sounds.", new AcceptableValueRange<float>(0f, 1f)));
+        TickSound = cfg.Bind("Sound", "Tick", "event:/UI/Missions/UI_Missions_TimerTick", "The tick on 3, 2, 1: one of the game's own sound events (event:/ path). Empty = silent.");
+        GoSound = cfg.Bind("Sound", "Go", "event:/UI/Missions/UI_Missions_Ready", "The sound on GO: one of the game's own sound events (event:/ path). Empty = silent.");
         ResumeVote = cfg.Bind("General", "ResumeVote", VoteRule.Majority,
             "How many players with the mod must press the pause key (vote) before the countdown starts. Majority: more " +
             "than half (2 of 2, 2 of 3, 3 of 4). Half: at least half (1 of 2, 2 of 3, 2 of 4). All: everyone. " +

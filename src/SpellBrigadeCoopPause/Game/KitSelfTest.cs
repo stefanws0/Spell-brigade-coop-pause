@@ -40,6 +40,8 @@ internal static class KitSelfTest
         Check(Time.timeScale == 0f, $"the game clock stands still while paused (timeScale {Time.timeScale})");
         Capture("paused");
         PauseRunner.TestRequest(PauseRequest.Resume);
+        yield return 0.08f;
+        Capture("countdown-3-pop");
         yield return 0.4f;
         Check(PauseRunner.TestPhase == PausePhase.Countdown, $"the vote started the countdown (phase {PauseRunner.TestPhase})");
         Capture("countdown-3");

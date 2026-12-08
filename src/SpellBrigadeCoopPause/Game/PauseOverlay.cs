@@ -28,6 +28,8 @@ internal static class PauseOverlay
     private static TextMeshProUGUI? _small;
     private static TMP_FontAsset? _font;
     private static float _nextFontTry;
+    private const float PunchSeconds = 0.25f;
+    private static float _punchAt = -10f;
     private static string _shownBig = "";
     private static string _shownSmall = "";
 
@@ -49,7 +51,13 @@ internal static class PauseOverlay
         {
             _big!.text = big;
             _shownBig = big;
+            _punchAt = now; // every new number (and GO!) pops in
         }
+
+        // the pop: 1.35x down to 1x in a quarter second (on the real clock: the game clock stands still)
+        float age = now - _punchAt;
+        float pop = age >= 0f && age < PunchSeconds ? 1f + 0.35f * Mathf.Pow(1f - age / PunchSeconds, 2f) : 1f;
+        _big!.rectTransform.localScale = new Vector3(pop, pop, 1f);
 
         if (_shownSmall != small)
         {
